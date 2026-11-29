@@ -1,3 +1,7 @@
+### 2.17.0: 2026-11-29
+
+* Add web search for questions that need it
+
 ### 2.16.5: 2026-11-22
 
 * Remove task app suggestions
