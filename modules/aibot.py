@@ -19,6 +19,7 @@ from bs4 import BeautifulSoup
 from urllib.parse import urlparse
 import mimetypes
 import threading
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 # Sopel logger
 LOGGER = logger.get_logger(__name__)
@@ -1102,6 +1103,78 @@ def chat_with_log_search(messages, status_callback=None):
             messages.append({"role": "tool", "tool_call_id": call.get("id"), "content": result})
     return None, "liian monta lokihakua"
 
+RESPONSES_URL = "https://openrouter.ai/api/v1/responses"
+WEB_SEARCH_TOOL = {"type": "openrouter:web_search", "parameters": {"engine": "perplexity", "max_results": 5}}
+SEARCH_POOL = ThreadPoolExecutor(max_workers=12)
+CITATION = re.compile(r'\s*\[\d+\]|\s*\(\[[^\]]*\]\([^)]*\)\)|\s*https?://\S+')
+
+SEARCH_CHECK = """You route messages sent to an IRC bot on a Finnish channel. {today}
+Decide if answering needs a web search for facts.
+Answer SEARCH when the message asks about a specific thing: a name, title, event, news, result,
+person, product, place, price, date, song lyrics, a link, "this"/"tuo"/"tämä" pointing at something
+in the chat, or anything recent ("eilen", "tänään", "uusi").
+Answer NONE when the message has no subject to look up: greetings, how-are-you, banter, jokes,
+insults, opinions about the chat, requests to write or rewrite text, math, advice from general knowledge.
+Answer NONE also for questions about this IRC channel itself: its people, nicks, bans, quotes or past events.
+Nicks on the channel now: {nicks}
+If unsure, SEARCH. Reply with one word.
+
+Recent chat:
+{chat}
+
+Message to the bot from {nick}: {question}"""
+
+
+def needs_web_search(chat, nick, question):
+    """Flash Lite decides if the question needs the web. True only on a clear SEARCH."""
+    prompt = SEARCH_CHECK.format(today=today_prompt().split(". ")[0], chat=chat or "(empty)",
+                                 nicks=", ".join(load_channel_users()) or "(unknown)",
+                                 nick=nick, question=question)
+    answer, _ = call_api([{"role": "user", "content": prompt}], max_tokens=10,
+                         temperature=0, model=API_MODEL_LITE)
+    LOGGER.info(f"[WEB] Check: {answer!r} for {question[:80]!r}")
+    return bool(answer) and answer.strip().upper().startswith("SEARCH")
+
+
+def web_answer(messages):
+    """The same reply, written after a web search."""
+    system = messages[0]["content"] + (
+        "\n\nWEB SEARCH: search the web first and answer from what it returns. "
+        "If the results do not answer it, say you could not find it. Never invent facts. "
+        "No links, no source markers.")
+    try:
+        response = requests.post(RESPONSES_URL, json={
+            "model": API_MODEL,
+            "input": [{"role": "system", "content": system}] + messages[1:],
+            "tools": [WEB_SEARCH_TOOL],
+            "max_output_tokens": 600,
+        }, headers={"Authorization": f"Bearer {API_KEY}", "HTTP-Referer": "https://github.com/pulinairc/kummitus",
+                    "X-Title": "kummitus"}, timeout=60)
+        response.raise_for_status()
+        texts = [part.get("text", "") for item in response.json().get("output", [])
+                 if item.get("type") == "message" for part in item.get("content", [])]
+    except Exception as e:
+        LOGGER.error(f"[WEB] Search answer failed: {e}")
+        return None
+    text = CITATION.sub("", " ".join(t for t in texts if t)).strip()
+    return trim_drift(text, "") or None
+
+
+def reply_with_web(messages, chat, nick, question, status_callback=None):
+    """Normal reply, check and web reply start together. Never waits for the check:
+    the web reply is used only when the check says SEARCH before the normal reply is ready."""
+    normal = SEARCH_POOL.submit(chat_with_log_search, messages, status_callback)
+    check = SEARCH_POOL.submit(needs_web_search, chat, nick, question)
+    web = SEARCH_POOL.submit(web_answer, messages)
+    wait([normal, check], return_when=FIRST_COMPLETED)
+    if check.done() and not check.exception() and check.result():
+        text = web.result()
+        if text:
+            LOGGER.info("[WEB] Sent the searched reply")
+            return text, None
+    return normal.result()
+
+
 def media_facts(url):
     """What mediainfo already learned about a media link, free of charge.
     Describes it once when the link predates the cache.
@@ -1333,7 +1406,8 @@ def generate_response(messages, question, username, user_message_only="", status
             {"role": "system", "content": system_message},
             {"role": "user", "content": prompt}
         ]
-        api_response, api_error = chat_with_log_search(messages, status_callback)
+        chat = "\n".join(recent_context.split("\n")[-8:])
+        api_response, api_error = reply_with_web(messages, chat, username, user_message_only or question, status_callback)
         if api_response:
             # Strip any leading timestamps that model might echo
             api_response = re.sub(r'^\d{2}:\d{2}\s*', '', api_response)
