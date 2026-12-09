@@ -13,6 +13,8 @@ import datetime
 import os
 import re
 import json
+import threading
+import time
 from babel.dates import format_date, format_datetime, format_time
 from sopel import logger
 from dotenv import load_dotenv
@@ -27,6 +29,13 @@ load_dotenv()
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 API_MODEL = "google/gemini-3.1-flash-lite-preview"
+
+# Uptime Kuma push URLs from .env: the scheduler loop pushes every run, the morning job after the summary
+SCHEDULER_PUSH_URL = os.getenv("KUMMITUS_SCHEDULER_PUSH_URL")
+SUMMARY_PUSH_URL = os.getenv("KUMMITUS_SUMMARY_PUSH_URL")
+GREETING_LATE = timedelta(minutes=30)  # A "Huomenta" later than this reads wrong on the channel
+SUMMARY_RETRY_SECONDS = 60
+SUMMARY_RETRY_FOR = timedelta(hours=3)  # Yesterday's summary still fits the channel until 09:00
 
 # Cache for holidays
 _holidays_cache = {}
@@ -562,8 +571,87 @@ def scheduled_message_morning(bot):
             global_vars['last_morning_run'] = current_day
             LOGGER.info(f"Scheduled morning message sent at {now}")
 
+def push_heartbeat(url, status, msg):
+    """Tells Uptime Kuma how a job went, in its own thread so a slow Kuma never holds up the bot."""
+    if not url:
+        return
+
+    def send():
+        try:
+            requests.get(url, params={'status': status, 'msg': msg}, timeout=10)
+        except Exception as e:
+            LOGGER.error(f"[HEARTBEAT] Push failed: {e}")
+
+    threading.Thread(target=send, daemon=True).start()
+
+
+def morning_greeting(now):
+    day = now.strftime("%d")
+    month = now.strftime("%m")
+    namedaynames_commalist = ''
+    if os.path.exists(names_file):
+        with open(names_file, 'r') as filehandle:
+            data_json = json.loads(filehandle.read())
+        namedaynames_commalist = str(data_json['%s-%s' % (month, day)]).strip('[]').replace('\'', '')
+
+    findate = format_date(now, format='full', locale='fi_FI')
+    holiday = get_today_holiday()
+    temp_current, temp_min, temp_max = get_daily_temperatures()
+
+    if holiday:
+        message = f'Huomenta aamuvirkut! Tänään on \x02{holiday}\x0F, {findate}. Nimipäiviään viettävät: {namedaynames_commalist}.'
+    else:
+        message = f'Huomenta aamuvirkut! Tänään on \x02{findate}\x0F. Nimipäiviään viettävät: {namedaynames_commalist}.'
+
+    message += build_flag_day_sentence(now, holiday)
+
+    if temp_current is not None and temp_min is not None and temp_max is not None:
+        message += f' Ulkona on nyt {temp_current}°C, tänään kylmimmillään {temp_min}°C ja lämpimimmillään {temp_max}°C. Kivaa päivää!'
+    else:
+        message += ' Kivaa päivää!'
+    return message
+
+
+def post_summary(bot, log_content, log_date):
+    summary = create_summary_with_gpt(log_content)
+    short_summary = create_short_summary_with_gpt(log_content)
+    if summary:
+        save_summary_to_file(summary, log_date)
+    if not short_summary:
+        push_heartbeat(SUMMARY_PUSH_URL, 'down', 'summary model gave no text')
+        return
+
+    bot.say(f"Eilen kanavalla keskusteltua: {short_summary}", '#pulina')
+    push_heartbeat(SUMMARY_PUSH_URL, 'up', f'posted summary of {log_date}')
+
+
+def morning_post(bot, started):
+    """Summary, then the greeting. When the log cannot be read the greeting goes out on time
+    and the summary follows once the log mount is back."""
+    log_content, log_date = get_yesterday_log()
+    if log_content:
+        post_summary(bot, log_content, log_date)
+
+    if datetime.now() - started < GREETING_LATE:
+        bot.say(morning_greeting(started), '#pulina')
+        LOGGER.info("Morning message sent successfully")
+    else:
+        LOGGER.error("Morning greeting skipped: the morning job ran too late")
+
+    retry_until = started + SUMMARY_RETRY_FOR
+    while not log_content and datetime.now() < retry_until:
+        time.sleep(SUMMARY_RETRY_SECONDS)
+        log_content, log_date = get_yesterday_log()
+        if log_content:
+            post_summary(bot, log_content, log_date)
+
+    if not log_content:
+        push_heartbeat(SUMMARY_PUSH_URL, 'down', f'could not read the log of {log_date}')
+
+
 @sopel.module.interval(30)  # Check every 30 seconds
 def run_schedule(bot):
+    push_heartbeat(SCHEDULER_PUSH_URL, 'up', 'OK')
     try:
         now = datetime.now()
         current_day = now.strftime("%Y-%m-%d")
@@ -600,56 +688,13 @@ def run_schedule(bot):
                 global_vars['last_midnight_run'] = current_day
                 LOGGER.info("Midnight message sent successfully")
 
-        # Morning message (06:00)
+        # Morning message (06:00) runs in its own thread: a stuck log read must not freeze this loop
         if now.hour == 6 and 0 <= now.minute < 1:
             LOGGER.debug("Morning time window active")
             if global_vars['last_morning_run'] != current_day:
-                LOGGER.info(f"Sending morning message for {current_day}")
-
-                # Generate and post yesterday's summary
-                log_content, log_date = get_yesterday_log()
-                if log_content:
-                    summary = create_summary_with_gpt(log_content)
-                    short_summary = create_short_summary_with_gpt(log_content)
-                    if summary:
-                        save_summary_to_file(summary, log_date)
-                    if short_summary:
-                        bot.say(f"Eilen kanavalla keskusteltua: {short_summary}", '#pulina')
-
-                day = now.strftime("%d")
-                month = now.strftime("%m")
-
-                if os.path.exists(names_file):
-                    with open(names_file, 'r') as filehandle:
-                        data_json = json.loads(filehandle.read())
-                    namedaynames_raw = data_json['%s-%s' % (month, day)]
-                    namedaynames_commalist = str(namedaynames_raw).strip('[]').replace('\'', '')
-
-                findate = format_date(now, format='full', locale='fi_FI')
-
-                # Check for holiday
-                holiday = get_today_holiday()
-
-                # Get temperature data
-                temp_current, temp_min, temp_max = get_daily_temperatures()
-
-                # Build the message
-                if holiday:
-                    message = f'Huomenta aamuvirkut! Tänään on \x02{holiday}\x0F, {findate}. Nimipäiviään viettävät: {namedaynames_commalist}.'
-                else:
-                    message = f'Huomenta aamuvirkut! Tänään on \x02{findate}\x0F. Nimipäiviään viettävät: {namedaynames_commalist}.'
-
-                message += build_flag_day_sentence(now, holiday)
-
-                if temp_current is not None and temp_min is not None and temp_max is not None:
-                    message += f' Ulkona on nyt {temp_current}°C, tänään kylmimmillään {temp_min}°C ja lämpimimmillään {temp_max}°C. Kivaa päivää!'
-                else:
-                    message += ' Kivaa päivää!'
-
-                bot.say(message, '#pulina')
-
                 global_vars['last_morning_run'] = current_day
-                LOGGER.info("Morning message sent successfully")
+                LOGGER.info(f"Sending morning message for {current_day}")
+                threading.Thread(target=morning_post, args=(bot, now), daemon=True).start()
 
     except Exception as e:
         LOGGER.error(f"Error in run_schedule: {e}")

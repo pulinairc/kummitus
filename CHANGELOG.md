@@ -1,3 +1,7 @@
+### 2.17.1: 2026-12-09
+
+* Fix morning summary freezing on a dead log mount
+
 ### 2.17.0: 2026-11-29
 
 * Add web search for questions that need it
