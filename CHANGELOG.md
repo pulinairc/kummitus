@@ -1,3 +1,7 @@
+### 2.17.2: 2026-12-10
+
+* Fix !rj sometimes staying silent or posting garbled text
+
 ### 2.17.1: 2026-12-09
 
 * Fix morning summary freezing on a dead log mount

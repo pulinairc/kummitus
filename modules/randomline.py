@@ -10,12 +10,25 @@ import re
 import sopel.module
 import random
 
+FILE_TRIES = 20
+# UTF-8 read as Latin-1, or bytes that were not UTF-8 at all
+GARBLED = ('Ã', 'Â', '\ufffd')
+
+
 @sopel.module.commands('randomjuttu', 'rj')
 def randomline(bot, trigger):
-    files = glob.glob("/home/rolle/.sopel/training-txt/*.txt")
+    files = glob.glob("/home/rolle/.sopel/training-txt/pulina-*.txt")
     files += glob.glob("/home/rolle/pulina.fi/pulina-days/*.log")
-    file = random.choice(files)
-    lines = list(open(file))
+    for file in random.sample(files, min(FILE_TRIES, len(files))):
+        line = pick_line(file)
+        if line:
+            bot.say(line)
+            return
+
+
+def pick_line(file):
+    with open(file, encoding='utf-8', errors='replace') as f:
+        lines = list(f)
     random.shuffle(lines)
 
     for line in lines:
@@ -47,5 +60,7 @@ def randomline(bot, trigger):
         # Skip too short or just emoticons/reactions
         if len(line) < 10:
             continue
-        bot.say(line)
-        return
+        if any(mark in line for mark in GARBLED):
+            continue
+        return line
+    return None
