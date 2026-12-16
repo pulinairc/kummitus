@@ -4,11 +4,47 @@
 ![Build](https://img.shields.io/github/actions/workflow/status/pulinairc/kummitus/deploy.yml?style=for-the-badge&logo=githubactions&logoColor=white)
 ![Version](https://img.shields.io/github/v/release/pulinairc/kummitus?style=for-the-badge&logo=github&logoColor=white)
 
-Mostly Finnish stuff.
+**The ghost of the channel: chats, answers questions and looks things up, mostly in Finnish.**
 
 Based on [Sopel IRC Bot](https://github.com/sopel-irc/) that is written on Python.
 
 <img width="128" height="128" alt="image" src="https://github.com/user-attachments/assets/dc48b684-d9a9-42a8-8fe9-16222925d5dc" />
+
+## Features
+
+### AI chat
+
+* Answers when mentioned and now and then joins the talk by itself (Gemini through OpenRouter)
+* Searches the channel logs since 2008 and the web when a question needs it
+* Remembers what users tell it to and keeps notes about people
+* Describes images, videos and other media links posted on the channel
+
+### Every day
+
+* A morning summary of yesterday on the channel
+* Holidays, flag days and name days
+* Reminders: `!muistuta 15:00 sauna`
+
+### Links
+
+* Titles for links and details for YouTube videos
+* A log of posted links: `!linkit`
+
+### Lookups
+
+* Weather `!sää`, horoscope `!horo`, IMDb `!imdb`, next TV episode `!next`, now playing on Last.fm `!np`
+* Urbaani sanakirja `!us`, Urban Dictionary `!ud`, distances and travel times `!matka`
+* Channel stats `!stats` and `!top`
+
+### Fun
+
+* Oraakkeli `!pythia`, a random line from the logs `!rj`, jokes `!vitsi`
+* And more: `!kahvi`, `!hali`, `!battle`, `!äijämatto`, `!kuha`, `!tee`, `!moti`, `!fingerpori`
+
+### Channel
+
+* The rules `!säännöt` and the command list `!komennot`
+* Tells the owner about new Pulina account applications
 
 ## Systemd service
 
