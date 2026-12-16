@@ -1,10 +1,10 @@
-# kummitus (Finnish for "ghost") - IRC bot for #pulina
+# kummitus IRC bot
 
 ![Python](https://img.shields.io/badge/python-3670A0?style=for-the-badge&logo=python&logoColor=ffdd54)
 ![Build](https://img.shields.io/github/actions/workflow/status/pulinairc/kummitus/deploy.yml?style=for-the-badge&logo=githubactions&logoColor=white)
 ![Version](https://img.shields.io/github/v/release/pulinairc/kummitus?style=for-the-badge&logo=github&logoColor=white)
 
-**The ghost of the channel: chats, answers questions and looks things up, mostly in Finnish.**
+**kummitus (Finnish for "ghost") haunts #pulina: chats, answers questions and looks things up, mostly in Finnish.**
 
 Based on [Sopel IRC Bot](https://github.com/sopel-irc/) that is written on Python.
 
