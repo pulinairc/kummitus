@@ -1,3 +1,7 @@
+### 2.17.3: 2026-12-16
+
+* Fix multi-line AI replies cut to the first line
+
 ### 2.17.2: 2026-12-10
 
 * Fix !rj sometimes staying silent or posting garbled text

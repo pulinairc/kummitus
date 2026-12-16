@@ -707,8 +707,8 @@ DRIFT_OPENERS = re.compile(
 
 def trim_drift(content, finish_reason):
     """Cut run-on tails: off-topic English continuations and mid-sentence truncation."""
-    # IRC replies are one line, drop anything after a newline
-    content = content.split("\n", 1)[0].strip()
+    # IRC replies are one line: join the lines, never drop them
+    content = " ".join(line.strip() for line in content.splitlines() if line.strip())
 
     match = DRIFT_OPENERS.search(content)
     if match and match.start() >= 40:
@@ -1376,7 +1376,7 @@ def generate_response(messages, question, username, user_message_only="", status
             "from the message or the chat history back. Bring your own point, a question or a short reaction "
             "instead. NEVER repeat yourself.\n"
             "4. No greetings, no 'Miten voin auttaa?'\n"
-            "5. No markdown, no timestamps.\n"
+            "5. No markdown, no timestamps. Write everything on one line, no line breaks, also poems.\n"
             "6. Chat naturally in Finnish.\n"
             "7. Use sideways Latin emoticons naturally: :) :D :( ;) :P :/ :O :3 <3 XD :'( >:) B-) etc. NEVER Unicode emojis!\n"
             "8. DO NOT use :) or ;) in every message! ;) should be very rare. Vary emoticons or skip them.\n"
