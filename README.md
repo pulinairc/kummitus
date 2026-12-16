@@ -12,6 +12,8 @@ Based on [Sopel IRC Bot](https://github.com/sopel-irc/) that is written on Pytho
 
 ## Features
 
+[See all commands](https://www.pulina.fi/komennot/)
+
 ### AI chat
 
 * Answers when mentioned and now and then joins the talk by itself (Gemini through OpenRouter)
