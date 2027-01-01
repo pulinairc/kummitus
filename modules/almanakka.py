@@ -28,7 +28,8 @@ load_dotenv()
 # API Configuration
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 API_KEY = os.getenv("OPENROUTER_API_KEY")
-API_MODEL = "google/gemini-3.1-flash-lite-preview"
+# OpenRouter tries these in order, so a retired model does not stop the summary
+API_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-2.5-flash-lite"]
 
 # Uptime Kuma push URLs from .env: the scheduler loop pushes every run, the morning job after the summary
 SCHEDULER_PUSH_URL = os.getenv("KUMMITUS_SCHEDULER_PUSH_URL")
@@ -367,7 +368,7 @@ def create_summary_with_gpt(log_content):
                 "X-Title": "kummitus"
             },
             json={
-                "model": API_MODEL,
+                "models": API_MODELS,
                 "messages": [{"role": "user", "content": prompt}],
                 "max_tokens": 5000
             },
@@ -428,7 +429,7 @@ def create_short_summary_with_gpt(log_content):
                     "X-Title": "kummitus"
                 },
                 json={
-                    "model": API_MODEL,
+                    "models": API_MODELS,
                     "messages": [{"role": "user", "content": prompt}],
                     "max_tokens": 150
                 },

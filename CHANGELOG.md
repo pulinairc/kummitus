@@ -1,3 +1,7 @@
+### 2.17.4: 2027-01-01
+
+* Fix morning summary missing after model retirement
+
 ### 2.17.3: 2026-12-16
 
 * Fix multi-line AI replies cut to the first line
